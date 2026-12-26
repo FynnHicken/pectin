@@ -1,8 +1,9 @@
 #!/bin/bash
 # Post-install performance tuning for Pectin macOS on Raspberry Pi 5.
 # Reduces WindowServer load and disables unused Siri / Apple Intelligence /
-# media analysis background agents (no Neural Engine on Pi 5) while keeping
-# Spotlight and the macOS 27 "Apps" launcher working.
+# media analysis and Apple-Account-only (iCloud/Apple Pay/Find My/HomeKit)
+# user agents that cannot work without an Apple Secure Enclave or Neural Engine,
+# while keeping Spotlight, the macOS 27 "Apps" launcher, and core services intact.
 #
 # Usage:
 #   bash tools/pi5-tune.sh                     # Apply tuning (run on the Pi 5)
@@ -58,6 +59,24 @@ AGENTS=(
     com.apple.parsecd
     com.apple.parsec-fbf
     com.apple.triald
+    # Apple-Account / Secure-Enclave-only services (unsupported on BCM2712).
+    # Keep accountsd, akd, apsd, sharingd, rapportd enabled so System Settings,
+    # Safari, and Bluetooth/HID stay responsive.
+    com.apple.homed
+    com.apple.identityservicesd
+    com.apple.imagent
+    com.apple.amsaccountsd
+    com.apple.passd
+    com.apple.cloudd
+    com.apple.itunescloudd
+    com.apple.icloud.findmydeviced.findmydevice-user-agent
+    com.apple.findmy.findmylocateagent
+    com.apple.findmymacmessenger
+    com.apple.familycircled
+    com.apple.bird
+    com.apple.askpermissiond
+    com.apple.followupd
+    com.apple.gamed
 )
 
 apply_tuning() {
