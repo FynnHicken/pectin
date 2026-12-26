@@ -33,6 +33,7 @@ GUI_DOMAIN="gui/${UID_NUM}"
 # User-domain background agents verified on macOS 27.2.1 (26B131) that consume
 # RAM/CPU without a Neural Engine or are unnecessary on a Pi 5 desktop.
 AGENTS=(
+    com.apple.campo
     com.apple.assistantd
     com.apple.assistant_service
     com.apple.assistant_cdmd
@@ -94,10 +95,9 @@ apply_tuning() {
         if launchctl disable "${GUI_DOMAIN}/${label}" 2>/dev/null; then
             disabled=$((disabled + 1))
         fi
-        launchctl kill SIGTERM "${GUI_DOMAIN}/${label}" 2>/dev/null || true
+        launchctl bootout "${GUI_DOMAIN}/${label}" 2>/dev/null || true
     done
-    pkill -x "Siri AI" 2>/dev/null || true
-    echo "    Processed ${disabled}/${#AGENTS[@]} user agents in ${GUI_DOMAIN}."
+    echo "    Disabled and unloaded ${disabled}/${#AGENTS[@]} user agents in ${GUI_DOMAIN}."
 
     if [[ "${USE_SUDO}" -eq 1 ]]; then
         if mdutil -s / 2>/dev/null | grep -qi "Indexing disabled"; then
