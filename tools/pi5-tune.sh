@@ -32,8 +32,9 @@ GUI_DOMAIN="gui/${UID_NUM}"
 
 # User-domain background agents verified on macOS 27.2.1 (26B131) that consume
 # RAM/CPU without a Neural Engine or are unnecessary on a Pi 5 desktop.
+# Note: keep com.apple.campo (Siri AI.app) enabled because on macOS 27 it hosts
+# the Spotlight UI and the Dock "Apps" launcher (replacing com.apple.Spotlight).
 AGENTS=(
-    com.apple.campo
     com.apple.assistantd
     com.apple.assistant_service
     com.apple.assistant_cdmd
