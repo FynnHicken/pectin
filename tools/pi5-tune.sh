@@ -1,0 +1,160 @@
+#!/bin/bash
+# Post-install performance tuning for Pectin macOS on Raspberry Pi 5.
+# Reduces WindowServer load, disables unused Siri / Apple Intelligence / media
+# analysis background agents (no Neural Engine on Pi 5), and turns off Spotlight
+# indexing to save RAM, CPU, and USB/SD flash I/O.
+#
+# Usage:
+#   bash tools/pi5-tune.sh            # Apply tuning (run on the Pi 5)
+#   bash tools/pi5-tune.sh --no-sudo  # Skip Spotlight mdutil step (no password prompt)
+#   bash tools/pi5-tune.sh --revert   # Undo all changes
+set -euo pipefail
+
+MODE="apply"
+USE_SUDO=1
+for arg in "$@"; do
+    case "$arg" in
+        --revert) MODE="revert" ;;
+        --no-sudo) USE_SUDO=0 ;;
+        -h|--help)
+            sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            exit 2
+            ;;
+    esac
+done
+
+UID_NUM="$(id -u)"
+GUI_DOMAIN="gui/${UID_NUM}"
+
+# User-domain background agents verified on macOS 27.2.1 (26B131) that consume
+# RAM/CPU without a Neural Engine or are unnecessary on a Pi 5 desktop.
+AGENTS=(
+    com.apple.assistantd
+    com.apple.assistant_service
+    com.apple.assistant_cdmd
+    com.apple.siriinferenced
+    com.apple.siriactionsd
+    com.apple.siriknowledged
+    com.apple.sirittsd
+    com.apple.siri.context.service
+    com.apple.siriappintentsd
+    com.apple.SiriTTSTrainingAgent
+    com.apple.intelligencecontextd
+    com.apple.intelligenceplatformd
+    com.apple.intelligenceflowd
+    com.apple.intelligencetasksd
+    com.apple.visualintelligenced
+    com.apple.suggestd
+    com.apple.mediaanalysisd
+    com.apple.photoanalysisd
+    com.apple.spotlightknowledged
+    com.apple.spotlightknowledged.importer
+    com.apple.spotlightknowledged.updater
+    com.apple.knowledge-agent
+    com.apple.knowledgeconstructiond
+    com.apple.parsecd
+    com.apple.parsec-fbf
+    com.apple.triald
+)
+
+apply_tuning() {
+    echo "==> Disabling transparency, motion, and UI animations..."
+    defaults write com.apple.universalaccess reduceTransparency -bool true
+    defaults write com.apple.universalaccess reduceMotion -bool true
+
+    defaults write NSGlobalDomain NSAutomaticWindowAnimationsEnabled -bool false
+    defaults write NSGlobalDomain NSWindowResizeTime -float 0.001
+    defaults write NSGlobalDomain QLPanelAnimationDuration -float 0
+    defaults write NSGlobalDomain NSScrollAnimationEnabled -bool false
+
+    defaults write com.apple.dock launchanim -bool false
+    defaults write com.apple.dock mineffect -string scale
+    defaults write com.apple.dock expose-animation-duration -float 0.1
+    defaults write com.apple.dock springboard-show-duration -float 0
+    defaults write com.apple.dock springboard-hide-duration -float 0
+    defaults write com.apple.dock autohide-delay -float 0
+    defaults write com.apple.dock autohide-time-modifier -float 0
+
+    defaults write com.apple.finder DisableAllAnimations -bool true
+
+    echo "==> Disabling Siri and Apple Intelligence preferences..."
+    defaults write com.apple.assistant.support "Assistant Enabled" -bool false
+    defaults write com.apple.Siri StatusMenuVisible -bool false
+    defaults write com.apple.Siri UserHasDeclinedEnable -bool true
+    defaults write com.apple.Siri VoiceTriggerUserEnabled -bool false
+    defaults write com.apple.CloudSubscriptionFeatures.optIn 545129924 -bool false
+
+    echo "==> Disabling unused Siri / Intelligence / MediaAnalysis user agents..."
+    local disabled=0
+    for label in "${AGENTS[@]}"; do
+        if launchctl disable "${GUI_DOMAIN}/${label}" 2>/dev/null; then
+            disabled=$((disabled + 1))
+        fi
+        launchctl kill SIGTERM "${GUI_DOMAIN}/${label}" 2>/dev/null || true
+    done
+    pkill -x "Siri AI" 2>/dev/null || true
+    echo "    Processed ${disabled}/${#AGENTS[@]} user agents in ${GUI_DOMAIN}."
+
+    if [[ "${USE_SUDO}" -eq 1 ]]; then
+        if mdutil -s / 2>/dev/null | grep -qi "Indexing disabled"; then
+            echo "==> Spotlight indexing is already disabled."
+        else
+            echo "==> Disabling Spotlight indexing (requires sudo)..."
+            sudo mdutil -a -i off || true
+        fi
+    else
+        echo "==> Skipping Spotlight mdutil (--no-sudo)."
+    fi
+
+    echo "==> Restarting Dock and Finder to apply UI changes..."
+    killall Dock Finder 2>/dev/null || true
+
+    echo "Done. Log out/in or reboot once for all disabled agents to stay unloaded."
+}
+
+revert_tuning() {
+    echo "==> Restoring UI animation and accessibility defaults..."
+    defaults delete com.apple.universalaccess reduceTransparency 2>/dev/null || true
+    defaults delete com.apple.universalaccess reduceMotion 2>/dev/null || true
+
+    defaults delete NSGlobalDomain NSAutomaticWindowAnimationsEnabled 2>/dev/null || true
+    defaults delete NSGlobalDomain NSWindowResizeTime 2>/dev/null || true
+    defaults delete NSGlobalDomain QLPanelAnimationDuration 2>/dev/null || true
+    defaults delete NSGlobalDomain NSScrollAnimationEnabled 2>/dev/null || true
+
+    for key in launchanim mineffect expose-animation-duration \
+               springboard-show-duration springboard-hide-duration \
+               autohide-delay autohide-time-modifier; do
+        defaults delete com.apple.dock "${key}" 2>/dev/null || true
+    done
+    defaults delete com.apple.finder DisableAllAnimations 2>/dev/null || true
+
+    echo "==> Restoring Siri preferences and re-enabling user agents..."
+    defaults delete com.apple.assistant.support "Assistant Enabled" 2>/dev/null || true
+    defaults delete com.apple.Siri StatusMenuVisible 2>/dev/null || true
+    defaults delete com.apple.Siri UserHasDeclinedEnable 2>/dev/null || true
+    defaults delete com.apple.Siri VoiceTriggerUserEnabled 2>/dev/null || true
+    defaults delete com.apple.CloudSubscriptionFeatures.optIn 545129924 2>/dev/null || true
+
+    for label in "${AGENTS[@]}"; do
+        launchctl enable "${GUI_DOMAIN}/${label}" 2>/dev/null || true
+    done
+
+    if [[ "${USE_SUDO}" -eq 1 ]]; then
+        echo "==> Re-enabling Spotlight indexing (requires sudo)..."
+        sudo mdutil -a -i on || true
+    fi
+
+    killall Dock Finder 2>/dev/null || true
+    echo "Reverted. Reboot to restore default background services."
+}
+
+if [[ "${MODE}" == "revert" ]]; then
+    revert_tuning
+else
+    apply_tuning
+fi
