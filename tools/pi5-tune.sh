@@ -60,14 +60,15 @@ AGENTS=(
     com.apple.parsec-fbf
     com.apple.triald
     # Apple-Account / Secure-Enclave-only services (unsupported on BCM2712).
-    # Keep accountsd, akd, apsd, sharingd, rapportd enabled so System Settings,
-    # Safari, and Bluetooth/HID stay responsive.
+    # Keep accountsd, akd, apsd, sharingd, rapportd, cloudd, and
+    # identityservicesd enabled: cloudd/identityservicesd stay idle without an
+    # Apple Account, whereas disabling them causes StatusKitAgent, heard,
+    # stickersd, transparencyd, voicebankingd, secd, and audioaccessoryd to
+    # spam retry errors every 3 seconds.
     com.apple.homed
-    com.apple.identityservicesd
     com.apple.imagent
     com.apple.amsaccountsd
     com.apple.passd
-    com.apple.cloudd
     com.apple.itunescloudd
     com.apple.icloud.findmydeviced.findmydevice-user-agent
     com.apple.findmy.findmylocateagent
