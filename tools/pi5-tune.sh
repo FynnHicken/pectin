@@ -1,21 +1,21 @@
 #!/bin/bash
 # Post-install performance tuning for Pectin macOS on Raspberry Pi 5.
-# Reduces WindowServer load, disables unused Siri / Apple Intelligence / media
-# analysis background agents (no Neural Engine on Pi 5), and turns off Spotlight
-# indexing to save RAM, CPU, and USB/SD flash I/O.
+# Reduces WindowServer load and disables unused Siri / Apple Intelligence /
+# media analysis background agents (no Neural Engine on Pi 5) while keeping
+# Spotlight and the macOS 27 "Apps" launcher working.
 #
 # Usage:
-#   bash tools/pi5-tune.sh            # Apply tuning (run on the Pi 5)
-#   bash tools/pi5-tune.sh --no-sudo  # Skip Spotlight mdutil step (no password prompt)
-#   bash tools/pi5-tune.sh --revert   # Undo all changes
+#   bash tools/pi5-tune.sh                     # Apply tuning (run on the Pi 5)
+#   bash tools/pi5-tune.sh --disable-spotlight # Also disable Spotlight indexing (needs sudo)
+#   bash tools/pi5-tune.sh --revert            # Undo all changes
 set -euo pipefail
 
 MODE="apply"
-USE_SUDO=1
+DISABLE_SPOTLIGHT=0
 for arg in "$@"; do
     case "$arg" in
         --revert) MODE="revert" ;;
-        --no-sudo) USE_SUDO=0 ;;
+        --disable-spotlight) DISABLE_SPOTLIGHT=1 ;;
         -h|--help)
             sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
@@ -53,9 +53,6 @@ AGENTS=(
     com.apple.suggestd
     com.apple.mediaanalysisd
     com.apple.photoanalysisd
-    com.apple.spotlightknowledged
-    com.apple.spotlightknowledged.importer
-    com.apple.spotlightknowledged.updater
     com.apple.knowledge-agent
     com.apple.knowledgeconstructiond
     com.apple.parsecd
@@ -100,7 +97,7 @@ apply_tuning() {
     done
     echo "    Disabled and unloaded ${disabled}/${#AGENTS[@]} user agents in ${GUI_DOMAIN}."
 
-    if [[ "${USE_SUDO}" -eq 1 ]]; then
+    if [[ "${DISABLE_SPOTLIGHT}" -eq 1 ]]; then
         if mdutil -s / 2>/dev/null | grep -qi "Indexing disabled"; then
             echo "==> Spotlight indexing is already disabled."
         else
@@ -108,7 +105,7 @@ apply_tuning() {
             sudo mdutil -a -i off || true
         fi
     else
-        echo "==> Skipping Spotlight mdutil (--no-sudo)."
+        echo "==> Keeping Spotlight indexing enabled (pass --disable-spotlight to turn it off)."
     fi
 
     echo "==> Restarting Dock and Finder to apply UI changes..."
@@ -145,7 +142,7 @@ revert_tuning() {
         launchctl enable "${GUI_DOMAIN}/${label}" 2>/dev/null || true
     done
 
-    if [[ "${USE_SUDO}" -eq 1 ]]; then
+    if mdutil -s / 2>/dev/null | grep -qi "Indexing disabled"; then
         echo "==> Re-enabling Spotlight indexing (requires sudo)..."
         sudo mdutil -a -i on || true
     fi
